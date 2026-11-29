@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="2" result="Passed" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-11-29 05:00:10Z" end-time="2026-11-29 05:00:11Z" duration="0.5">
+  <test-suite type="TestSuite" id="1000" name="Utilities.Extensions" fullname="Utilities.Extensions" runstate="Runnable" testcasecount="2" result="Passed" duration="0.5" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties><property name="platform" value="EditMode" /></properties>
+    <test-suite type="TestFixture" id="1001" name="ExtensionTests" fullname="Utilities.Extensions.Tests.ExtensionTests" classname="Utilities.Extensions.Tests.ExtensionTests" runstate="Runnable" testcasecount="2" result="Passed" duration="0.4" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <test-case id="1002" name="Test_01" fullname="Utilities.Extensions.Tests.ExtensionTests.Test_01" methodname="Test_01" classname="Utilities.Extensions.Tests.ExtensionTests" runstate="Runnable" result="Passed" duration="0.01" asserts="0" />
+      <test-case id="1003" name="Test_02" fullname="Utilities.Extensions.Tests.ExtensionTests.Test_02" methodname="Test_02" classname="Utilities.Extensions.Tests.ExtensionTests" runstate="Runnable" result="Passed" duration="0.02" asserts="0">
+        <output><![CDATA[hello
+]]></output>
+      </test-case>
+    </test-suite>
+  </test-suite>
+</test-run>

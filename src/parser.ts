@@ -27,6 +27,8 @@ export async function parseTestResults(file: string): Promise<any> {
  * @returns The parsed utp output as an array of objects
  */
 export function parseUtp(output: string): any[] {
+  // a test that logs nothing has no output element
+  output = `${output ?? ''}`;
   let objs = [];
   const regex = /##utp:({.*})/g;
   let match: string[];
@@ -38,7 +40,8 @@ export function parseUtp(output: string): any[] {
 
 export function parseLogs(output: string): any[] {
   const logs = [];
-  const lines = output.split('\n');
+  // a test that logs nothing has no output element
+  const lines = `${output ?? ''}`.split('\n');
   for (let line of lines) {
     if (line.match(/##utp:/)) {
       continue;
