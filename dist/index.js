@@ -44946,6 +44946,7 @@ async function parseTestResults(file) {
     return JSON.parse(testJson);
 }
 function parseUtp(output) {
+    output = `${output !== null && output !== void 0 ? output : ''}`;
     let objs = [];
     const regex = /##utp:({.*})/g;
     let match;
@@ -44957,7 +44958,7 @@ function parseUtp(output) {
 function parseLogs(output) {
     var _a;
     const logs = [];
-    const lines = output.split('\n');
+    const lines = `${output !== null && output !== void 0 ? output : ''}`.split('\n');
     for (let line of lines) {
         if (line.match(/##utp:/)) {
             continue;
