@@ -4651,17 +4651,17 @@ var require_util2 = __commonJS({
     }
     async function readAllBytes(reader) {
       const bytes = [];
-      let byteLength = 0;
+      let byteLength3 = 0;
       while (true) {
         const { done, value: chunk2 } = await reader.read();
         if (done) {
-          return Buffer.concat(bytes, byteLength);
+          return Buffer.concat(bytes, byteLength3);
         }
         if (!isUint8Array(chunk2)) {
           throw new TypeError("Received non-Uint8Array chunk");
         }
         bytes.push(chunk2);
-        byteLength += chunk2.length;
+        byteLength3 += chunk2.length;
       }
     }
     function urlIsLocal(url) {
@@ -31826,6 +31826,12 @@ var MAX_ANNOTATIONS_PER_REQUEST = 50;
 var MAX_SUMMARY_LENGTH = 65535;
 var MAX_TITLE_LENGTH = 255;
 var MAX_DETAILS_LENGTH = 65535;
+function byteLength(text) {
+  return Buffer.byteLength(text, "utf8");
+}
+function cutToBytes(text, maxBytes) {
+  return Buffer.from(text, "utf8").subarray(0, Math.max(maxBytes, 0)).toString("utf8").replace(/\uFFFD+$/, "");
+}
 var TRUNCATED_NOTICE = "\n\n\u2026the summary is truncated; the job summary has the full results.\n";
 function getHeadSha(context3) {
   const pullRequest = context3.payload?.pull_request;
@@ -31847,10 +31853,10 @@ function getConclusion(testRun) {
   return "success";
 }
 function truncateSummary(summary2, maxLength = MAX_SUMMARY_LENGTH) {
-  if (summary2.length <= maxLength) {
+  if (byteLength(summary2) <= maxLength) {
     return summary2;
   }
-  return summary2.substring(0, maxLength - TRUNCATED_NOTICE.length) + TRUNCATED_NOTICE;
+  return cutToBytes(summary2, maxLength - byteLength(TRUNCATED_NOTICE)) + TRUNCATED_NOTICE;
 }
 function chunk(items, size) {
   const chunks = [];
@@ -31978,12 +31984,12 @@ function getFailureAnnotations(failures, projectPath = "", workspacePath = "") {
       start_line: failure.line,
       end_line: failure.line,
       annotation_level: "failure",
-      message: abbreviate(failure.message?.trim() || "Test failed", MAX_DETAILS_LENGTH),
+      message: abbreviateToBytes(failure.message?.trim() || "Test failed", MAX_DETAILS_LENGTH),
       title: abbreviate(failure.name, MAX_TITLE_LENGTH)
     };
     const details = [failure.stackTrace?.trim(), failure.output?.trim()].filter(Boolean);
     if (details.length > 0) {
-      annotation.raw_details = abbreviate(details.join("\n"), MAX_DETAILS_LENGTH);
+      annotation.raw_details = abbreviateToBytes(details.join("\n"), MAX_DETAILS_LENGTH);
     }
     annotations.push(annotation);
   }
@@ -31996,6 +32002,15 @@ function abbreviate(text, length) {
   const pre = Math.floor(length / 2);
   const suf = Math.floor((length - 1) / 2);
   return text.substring(0, pre) + "\u2026" + (suf ? text.substring(text.length - suf) : "");
+}
+function abbreviateToBytes(text, maxBytes) {
+  let length = text.length;
+  let result = text;
+  while (byteLength(result) > maxBytes) {
+    length = Math.floor(length * 0.9);
+    result = abbreviate(text, length);
+  }
+  return result;
 }
 async function postCheckRun(client, options) {
   const batches = chunk(options.annotations, MAX_ANNOTATIONS_PER_REQUEST);
@@ -32036,16 +32051,25 @@ function truncate(value, maxLength) {
 // src/summary.ts
 var MAX_OUTPUT_LENGTH = 65535;
 var TRUNCATED_MARKER = "\u2026truncated";
+function byteLength2(text) {
+  return Buffer.byteLength(text, "utf8");
+}
+function cutToBytes2(text, maxBytes) {
+  if (byteLength2(text) <= maxBytes) {
+    return text;
+  }
+  return Buffer.from(text, "utf8").subarray(0, Math.max(maxBytes, 0)).toString("utf8").replace(/\uFFFD+$/, "");
+}
 function renderSection(section) {
   return testCaseSection(section.summary, section.body, section.failed);
 }
 function buildCheckOutput(header, sections, maxLength = MAX_OUTPUT_LENGTH) {
   const full = header + sections.map(renderSection).join("");
-  if (full.length <= maxLength) {
+  if (byteLength2(full) <= maxLength) {
     return full;
   }
   const compact = header + sections.map((section) => section.failed ? renderSection(section) : testCaseSection(section.summary, "", false)).join("");
-  if (compact.length <= maxLength) {
+  if (byteLength2(compact) <= maxLength) {
     return compact;
   }
   const failures = sections.filter((section) => section.failed);
@@ -32055,34 +32079,34 @@ function buildCheckOutput(header, sections, maxLength = MAX_OUTPUT_LENGTH) {
 ${passes} passing tests omitted (output limit)
 ` : "";
   let summary2 = header + failures.map(renderSection).join("") + omitted;
-  if (summary2.length > maxLength) {
-    summary2 = header + truncateFailures(failures, maxLength - header.length - omitted.length) + omitted;
+  if (byteLength2(summary2) > maxLength) {
+    summary2 = header + truncateFailures(failures, maxLength - byteLength2(header) - byteLength2(omitted)) + omitted;
   }
-  if (summary2.length > maxLength) {
-    summary2 = summary2.substring(0, maxLength - TRUNCATED_MARKER.length - 2) + `
+  if (byteLength2(summary2) > maxLength) {
+    summary2 = cutToBytes2(summary2, maxLength - byteLength2(TRUNCATED_MARKER) - 2) + `
 ${TRUNCATED_MARKER}
 `;
   }
   return summary2;
 }
 function truncateFailures(failures, maxLength) {
-  const overhead = failures.reduce((total, failure) => total + foldoutSection(failure.summary, "", true).length, 0);
+  const overhead = failures.reduce((total, failure) => total + byteLength2(foldoutSection(failure.summary, "", true)), 0);
   const marker = `
 ${TRUNCATED_MARKER}
 `;
-  const perBody = Math.floor((maxLength - overhead) / Math.max(failures.length, 1)) - marker.length - "\n```".length;
+  const perBody = Math.floor((maxLength - overhead) / Math.max(failures.length, 1)) - byteLength2(marker) - byteLength2("\n```");
   return failures.map((failure) => {
-    if (failure.body.length <= perBody) {
+    if (byteLength2(failure.body) <= perBody) {
       return renderSection(failure);
     }
     return renderSection({ ...failure, body: truncateBody(failure.body, Math.max(perBody, 0)) + marker });
   }).join("");
 }
 function truncateBody(body, maxLength) {
-  if (body.length <= maxLength) {
+  if (byteLength2(body) <= maxLength) {
     return body;
   }
-  let cut = body.substring(0, maxLength);
+  let cut = cutToBytes2(body, maxLength);
   if ((cut.match(/```/g) ?? []).length % 2 === 1) {
     cut += "\n```";
   }
@@ -32224,7 +32248,7 @@ var main = async () => {
     summary.addHeading(`Test Results Summary`);
     info(`test-results:
   > ${testResultsInput}`);
-    const globber = await create(testResultsInput);
+    const globber = await create(testResultsInput, { matchDirectories: false });
     const testResultFiles = await globber.glob();
     if (testResultFiles.length === 0) {
       warning("No test result files found!");

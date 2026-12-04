@@ -1,6 +1,19 @@
-/** The most characters a check run's output summary can hold. */
+/** The most bytes of UTF-8 a check run's output summary can hold. */
 export const MAX_OUTPUT_LENGTH = 65535;
 export const TRUNCATED_MARKER = '…truncated';
+
+/** The size of text in UTF-8 bytes, which is how GitHub counts check run output limits. */
+export function byteLength(text: string): number {
+  return Buffer.byteLength(text, 'utf8');
+}
+
+/** Cuts text to at most the given UTF-8 bytes, without splitting a character. */
+export function cutToBytes(text: string, maxBytes: number): string {
+  if (byteLength(text) <= maxBytes) {
+    return text;
+  }
+  return Buffer.from(text, 'utf8').subarray(0, Math.max(maxBytes, 0)).toString('utf8').replace(/\uFFFD+$/, '');
+}
 
 /** A test case as the summary shows it. */
 export interface TestCaseSection {
@@ -25,28 +38,28 @@ export function renderSection(section: TestCaseSection): string {
  *    overflow, each failure's output is cut evenly.
  * @param header The totals of the test run
  * @param sections The test cases of the test run, in order
- * @param maxLength The most characters the summary can hold
+ * @param maxLength The most UTF-8 bytes the summary can hold
  * @returns The check run output summary
  */
 export function buildCheckOutput(header: string, sections: TestCaseSection[], maxLength: number = MAX_OUTPUT_LENGTH): string {
   const full = header + sections.map(renderSection).join('');
-  if (full.length <= maxLength) {
+  if (byteLength(full) <= maxLength) {
     return full;
   }
   const compact = header + sections.map(section => section.failed ? renderSection(section) : testCaseSection(section.summary, '', false)).join('');
-  if (compact.length <= maxLength) {
+  if (byteLength(compact) <= maxLength) {
     return compact;
   }
   const failures = sections.filter(section => section.failed);
   const passes = sections.length - failures.length;
   const omitted = passes > 0 ? `\n\n${passes} passing tests omitted (output limit)\n` : '';
   let summary = header + failures.map(renderSection).join('') + omitted;
-  if (summary.length > maxLength) {
-    summary = header + truncateFailures(failures, maxLength - header.length - omitted.length) + omitted;
+  if (byteLength(summary) > maxLength) {
+    summary = header + truncateFailures(failures, maxLength - byteLength(header) - byteLength(omitted)) + omitted;
   }
-  if (summary.length > maxLength) {
-    // too many failures to show each one: keep what fits
-    summary = summary.substring(0, maxLength - TRUNCATED_MARKER.length - 2) + `\n${TRUNCATED_MARKER}\n`;
+  if (byteLength(summary) > maxLength) {
+    // too many failures to show each one, or multi-byte text: keep what fits
+    summary = cutToBytes(summary, maxLength - byteLength(TRUNCATED_MARKER) - 2) + `\n${TRUNCATED_MARKER}\n`;
   }
   return summary;
 }
@@ -54,23 +67,23 @@ export function buildCheckOutput(header: string, sections: TestCaseSection[], ma
 /** Cuts each failure's output evenly, so all failures fit in the given length. */
 function truncateFailures(failures: TestCaseSection[], maxLength: number): string {
   // each failure's foldout wrapper is fixed; the bodies share what is left, less a closing fence and the marker
-  const overhead = failures.reduce((total, failure) => total + foldoutSection(failure.summary, '', true).length, 0);
+  const overhead = failures.reduce((total, failure) => total + byteLength(foldoutSection(failure.summary, '', true)), 0);
   const marker = `\n${TRUNCATED_MARKER}\n`;
-  const perBody = Math.floor((maxLength - overhead) / Math.max(failures.length, 1)) - marker.length - '\n```'.length;
+  const perBody = Math.floor((maxLength - overhead) / Math.max(failures.length, 1)) - byteLength(marker) - byteLength('\n```');
   return failures.map(failure => {
-    if (failure.body.length <= perBody) {
+    if (byteLength(failure.body) <= perBody) {
       return renderSection(failure);
     }
     return renderSection({ ...failure, body: truncateBody(failure.body, Math.max(perBody, 0)) + marker });
   }).join('');
 }
 
-/** Cuts markdown to a length, closing a code fence the cut leaves open. */
+/** Cuts markdown to a size in UTF-8 bytes, closing a code fence the cut leaves open. */
 export function truncateBody(body: string, maxLength: number): string {
-  if (body.length <= maxLength) {
+  if (byteLength(body) <= maxLength) {
     return body;
   }
-  let cut = body.substring(0, maxLength);
+  let cut = cutToBytes(body, maxLength);
   if ((cut.match(/```/g) ?? []).length % 2 === 1) {
     cut += '\n```';
   }

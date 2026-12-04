@@ -40,7 +40,8 @@ test('truncateSummary fits the check run limit', () => {
   assert.equal(truncateSummary('short'), 'short');
   const long = 'x'.repeat(MAX_SUMMARY_LENGTH + 100);
   const truncated = truncateSummary(long);
-  assert.equal(truncated.length, MAX_SUMMARY_LENGTH);
+  assert.ok(Buffer.byteLength(truncated, 'utf8') <= MAX_SUMMARY_LENGTH);
+  assert.ok(Buffer.byteLength(truncated, 'utf8') > MAX_SUMMARY_LENGTH - 8);
   assert.match(truncated, /truncated/);
 });
 

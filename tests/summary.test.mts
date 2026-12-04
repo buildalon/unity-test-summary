@@ -108,3 +108,8 @@ test('jobSummarySection keeps the counts table and links a posted check run', ()
   // without a posted check run the job summary has every test
   assert.equal(jobSummarySection('| 3 | Total |\n\n', 'FULL'), 'FULL');
 });
+test('buildCheckOutput fits the limit in UTF-8 bytes, not characters', () => {
+  const sections: TestCaseSection[] = Array.from({ length: 3000 }, (_, i) => ({ summary: `✅ Test${i} (0.1s)`, body: '', failed: false }));
+  const output = buildCheckOutput('✅ 3000 passed\n', sections, 65535);
+  assert.ok(Buffer.byteLength(output, 'utf8') <= 65535, `${Buffer.byteLength(output, 'utf8')} bytes`);
+});

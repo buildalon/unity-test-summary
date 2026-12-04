@@ -58,7 +58,7 @@ const main = async () => {
     core.info(`Gathering Test Results...`);
     core.summary.addHeading(`Test Results Summary`);
     core.info(`test-results:\n  > ${testResultsInput}`);
-    const globber = await glob.create(testResultsInput);
+    const globber = await glob.create(testResultsInput, { matchDirectories: false });
     const testResultFiles = await globber.glob();
     if (testResultFiles.length === 0) {
       core.warning('No test result files found!');

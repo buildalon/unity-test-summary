@@ -1,9 +1,16 @@
 /** The most annotations the Checks API takes in one request. */
 export const MAX_ANNOTATIONS_PER_REQUEST = 50;
-/** The most characters a check run's output summary can hold. */
+/** The most bytes of UTF-8 a check run's output summary can hold. */
 export const MAX_SUMMARY_LENGTH = 65535;
 const MAX_TITLE_LENGTH = 255;
 const MAX_DETAILS_LENGTH = 65535;
+// GitHub counts check run limits in UTF-8 bytes; kept local so the tests can load this file on its own
+function byteLength(text: string): number {
+  return Buffer.byteLength(text, 'utf8');
+}
+function cutToBytes(text: string, maxBytes: number): string {
+  return Buffer.from(text, 'utf8').subarray(0, Math.max(maxBytes, 0)).toString('utf8').replace(/\uFFFD+$/, '');
+}
 const TRUNCATED_NOTICE = '\n\n…the summary is truncated; the job summary has the full results.\n';
 
 export type CheckConclusion = 'success' | 'failure' | 'neutral';
@@ -79,10 +86,10 @@ export function getConclusion(testRun: any): CheckConclusion {
 
 /** Cuts the summary to fit a check run, and says so when it does. */
 export function truncateSummary(summary: string, maxLength: number = MAX_SUMMARY_LENGTH): string {
-  if (summary.length <= maxLength) {
+  if (byteLength(summary) <= maxLength) {
     return summary;
   }
-  return summary.substring(0, maxLength - TRUNCATED_NOTICE.length) + TRUNCATED_NOTICE;
+  return cutToBytes(summary, maxLength - byteLength(TRUNCATED_NOTICE)) + TRUNCATED_NOTICE;
 }
 
 /** Splits items into groups of at most size. */
@@ -258,12 +265,12 @@ export function getFailureAnnotations(failures: TestFailure[], projectPath: stri
       start_line: failure.line,
       end_line: failure.line,
       annotation_level: 'failure',
-      message: abbreviate(failure.message?.trim() || 'Test failed', MAX_DETAILS_LENGTH),
+      message: abbreviateToBytes(failure.message?.trim() || 'Test failed', MAX_DETAILS_LENGTH),
       title: abbreviate(failure.name, MAX_TITLE_LENGTH),
     };
     const details = [failure.stackTrace?.trim(), failure.output?.trim()].filter(Boolean);
     if (details.length > 0) {
-      annotation.raw_details = abbreviate(details.join('\n'), MAX_DETAILS_LENGTH);
+      annotation.raw_details = abbreviateToBytes(details.join('\n'), MAX_DETAILS_LENGTH);
     }
     annotations.push(annotation);
   }
@@ -278,6 +285,17 @@ export function abbreviate(text: string, length: number): string {
   const pre = Math.floor(length / 2);
   const suf = Math.floor((length - 1) / 2);
   return text.substring(0, pre) + '…' + (suf ? text.substring(text.length - suf) : '');
+}
+
+/** Abbreviates text until it fits in the given UTF-8 bytes, which is how GitHub counts annotation limits. */
+function abbreviateToBytes(text: string, maxBytes: number): string {
+  let length = text.length;
+  let result = text;
+  while (byteLength(result) > maxBytes) {
+    length = Math.floor(length * 0.9);
+    result = abbreviate(text, length);
+  }
+  return result;
 }
 
 /**
