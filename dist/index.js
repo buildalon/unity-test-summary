@@ -27458,46 +27458,138 @@ Ue.glob = Ue;
 
 // src/glob.ts
 var fs3 = __toESM(require("fs"));
+var os5 = __toESM(require("os"));
 var path = __toESM(require("path"));
 async function create(patterns, options = {}) {
   return { glob: () => match(patterns, options) };
 }
+var windows = process.platform === "win32";
 async function match(patterns, options) {
   const lines = patterns.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0 && !line.startsWith("#"));
-  const include = lines.filter((line) => !line.startsWith("!"));
-  const ignore = lines.filter((line) => line.startsWith("!")).map((line) => line.substring(1).trim());
-  if (include.length === 0) {
+  if (!lines.some((line) => !line.startsWith("!"))) {
     return [];
   }
   const matchDirectories = options.matchDirectories ?? true;
   const implicitDescendants = options.implicitDescendants ?? true;
-  const globOptions = {
-    absolute: true,
-    dot: true,
-    ignore: ignore.flatMap((pattern) => [pattern, `${pattern}/**`]),
-    // backslashes are path separators on Windows, as in @actions/glob
-    windowsPathsNoEscape: true
-  };
-  const found = new Set(await Ue(include, globOptions));
-  if (implicitDescendants) {
-    for (const descendant of await Ue(include.map((pattern) => `${pattern}/**`), globOptions)) {
-      found.add(descendant);
+  const follow = options.followSymbolicLinks ?? true;
+  const found = /* @__PURE__ */ new Map();
+  for (const line of lines) {
+    const exclude = line.startsWith("!");
+    const pattern = expandHome(exclude ? line.substring(1).trim() : line);
+    for (const file of await expand2(pattern, implicitDescendants, follow)) {
+      const key = windows ? file.toLowerCase() : file;
+      if (exclude) {
+        found.delete(key);
+      } else if (!found.has(key)) {
+        found.set(key, file);
+      }
     }
   }
   const results = [];
-  for (const file of found) {
-    if (!matchDirectories) {
-      try {
-        if ((await fs3.promises.stat(file)).isDirectory()) {
-          continue;
-        }
-      } catch {
-        continue;
-      }
+  for (const file of found.values()) {
+    let stats;
+    try {
+      stats = follow ? await fs3.promises.stat(file) : await fs3.promises.lstat(file);
+    } catch {
+      continue;
     }
-    results.push(path.resolve(file));
+    if (!matchDirectories && stats.isDirectory()) {
+      continue;
+    }
+    results.push(file);
   }
   return results.sort();
+}
+function expandHome(pattern) {
+  if (pattern !== "~" && !pattern.startsWith("~/") && !(windows && pattern.startsWith("~\\"))) {
+    return pattern;
+  }
+  return W(os5.homedir(), { windowsPathsNoEscape: windows }) + pattern.substring(1);
+}
+async function expand2(pattern, implicitDescendants, follow) {
+  const globOptions = {
+    absolute: true,
+    dot: true,
+    follow,
+    nobrace: true,
+    noext: true,
+    nocase: windows,
+    windowsPathsNoEscape: windows,
+    // following links, the search doesn't descend into a link back to one of its own parents, as in @actions/glob
+    ignore: follow ? cycleGuard() : void 0
+  };
+  const searchPatterns = implicitDescendants ? [pattern, `${pattern}/**`] : [pattern];
+  const matches = (await Ue(searchPatterns, globOptions)).map((file) => path.resolve(file));
+  if (follow) {
+    return matches;
+  }
+  const root = literalRoot(pattern);
+  const results = [];
+  for (const file of matches) {
+    if (!await underSymlink(root, file)) {
+      results.push(file);
+    }
+  }
+  return results;
+}
+function cycleGuard() {
+  const realpaths = /* @__PURE__ */ new Map();
+  const realpath = (walked) => {
+    if (!realpaths.has(walked)) {
+      const real = walked.realpathSync()?.fullpath() ?? null;
+      realpaths.set(walked, real && windows ? real.toLowerCase() : real);
+    }
+    return realpaths.get(walked);
+  };
+  return {
+    ignored: () => false,
+    childrenIgnored: (walked) => {
+      const own = realpath(walked);
+      if (!own) {
+        return false;
+      }
+      for (let parent = walked.parent; parent; parent = parent.parent) {
+        if (realpath(parent) === own) {
+          return true;
+        }
+      }
+      return false;
+    }
+  };
+}
+function parentChain(root, file) {
+  const relative2 = path.relative(root, file);
+  if (relative2 === "" || relative2.startsWith("..") || path.isAbsolute(relative2)) {
+    return [];
+  }
+  const chain = [root];
+  for (const segment of relative2.split(path.sep).slice(0, -1)) {
+    chain.push(path.join(chain[chain.length - 1], segment));
+  }
+  return chain;
+}
+function literalRoot(pattern) {
+  const segments = pattern.split(windows ? /[\\/]/ : /\//);
+  const literal = [];
+  for (const segment of segments) {
+    if (ee(segment, { nobrace: true, noext: true, windowsPathsNoEscape: windows })) {
+      break;
+    }
+    literal.push(segment);
+  }
+  return path.resolve(G(literal.join("/") || ".", { windowsPathsNoEscape: windows }));
+}
+async function underSymlink(root, file) {
+  for (const directory of parentChain(root, file)) {
+    try {
+      if ((await fs3.promises.lstat(directory)).isSymbolicLink()) {
+        return true;
+      }
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 // src/parser.ts
@@ -29933,21 +30025,21 @@ var Matcher = class {
    * @returns {string}
    */
   toString(separator, includeNamespace = true) {
-    const sep3 = separator || this.separator;
-    const isDefault = sep3 === this.separator && includeNamespace === true;
+    const sep4 = separator || this.separator;
+    const isDefault = sep4 === this.separator && includeNamespace === true;
     if (isDefault) {
       if (this._pathStringCache !== null) {
         return this._pathStringCache;
       }
       const result = this.path.map(
         (n) => n.namespace ? `${n.namespace}:${n.tag}` : n.tag
-      ).join(sep3);
+      ).join(sep4);
       this._pathStringCache = result;
       return result;
     }
     return this.path.map(
       (n) => includeNamespace && n.namespace ? `${n.namespace}:${n.tag}` : n.tag
-    ).join(sep3);
+    ).join(sep4);
   }
   /**
    * Get path as array of tag names.
@@ -30585,73 +30677,73 @@ var REDOS_PATTERNS = [
 var redos_default = REDOS_PATTERNS;
 
 // node_modules/is-unsafe/src/contexts/nosql.js
-var sep2 = `["'\\s]*:`;
+var sep3 = `["'\\s]*:`;
 var NOSQL_PATTERNS = [
   // ─── MongoDB $ operator injection ────────────────────────────────────────
   {
     id: "nosql-where-operator",
     description: "$where \u2014 executes arbitrary JavaScript server-side in MongoDB",
-    pattern: new RegExp(`\\$where${sep2}`, "i")
+    pattern: new RegExp(`\\$where${sep3}`, "i")
   },
   {
     id: "nosql-ne-operator",
     description: '$ne \u2014 "not equal" operator used to bypass equality checks',
-    pattern: new RegExp(`\\$ne${sep2}`, "i")
+    pattern: new RegExp(`\\$ne${sep3}`, "i")
   },
   {
     id: "nosql-gt-operator",
     description: '$gt \u2014 "greater than" used to bypass password/value checks',
-    pattern: new RegExp(`\\$gte?${sep2}`, "i")
+    pattern: new RegExp(`\\$gte?${sep3}`, "i")
   },
   {
     id: "nosql-lt-operator",
     description: '$lt / $lte \u2014 "less than" bypass variants',
-    pattern: new RegExp(`\\$lte?${sep2}`, "i")
+    pattern: new RegExp(`\\$lte?${sep3}`, "i")
   },
   {
     id: "nosql-regex-operator",
     description: "$regex \u2014 can be used to extract data character by character (blind injection)",
-    pattern: new RegExp(`\\$regex${sep2}`, "i")
+    pattern: new RegExp(`\\$regex${sep3}`, "i")
   },
   {
     id: "nosql-or-operator",
     description: "$or \u2014 logical OR; used to create always-true conditions",
-    pattern: new RegExp(`\\$or${sep2}\\s*\\[`, "i")
+    pattern: new RegExp(`\\$or${sep3}\\s*\\[`, "i")
   },
   {
     id: "nosql-and-operator",
     description: "$and \u2014 logical AND operator injection",
-    pattern: new RegExp(`\\$and${sep2}\\s*\\[`, "i")
+    pattern: new RegExp(`\\$and${sep3}\\s*\\[`, "i")
   },
   {
     id: "nosql-nor-operator",
     description: "$nor \u2014 logical NOR operator injection",
-    pattern: new RegExp(`\\$nor${sep2}\\s*\\[`, "i")
+    pattern: new RegExp(`\\$nor${sep3}\\s*\\[`, "i")
   },
   {
     id: "nosql-exists-operator",
     description: "$exists \u2014 can enumerate fields to determine schema",
-    pattern: new RegExp(`\\$exists${sep2}`, "i")
+    pattern: new RegExp(`\\$exists${sep3}`, "i")
   },
   {
     id: "nosql-in-operator",
     description: "$in \u2014 matches any value in a list; can enumerate values",
-    pattern: new RegExp(`\\$in${sep2}\\s*\\[`, "i")
+    pattern: new RegExp(`\\$in${sep3}\\s*\\[`, "i")
   },
   {
     id: "nosql-expr-operator",
     description: "$expr \u2014 allows aggregation expressions in queries (MongoDB 3.6+)",
-    pattern: new RegExp(`\\$expr${sep2}`, "i")
+    pattern: new RegExp(`\\$expr${sep3}`, "i")
   },
   {
     id: "nosql-function-operator",
     description: "$function \u2014 executes arbitrary JavaScript in MongoDB 4.4+",
-    pattern: new RegExp(`\\$function${sep2}`, "i")
+    pattern: new RegExp(`\\$function${sep3}`, "i")
   },
   {
     id: "nosql-accumulator-operator",
     description: "$accumulator \u2014 custom aggregation with arbitrary JS execution",
-    pattern: new RegExp(`\\$accumulator${sep2}`, "i")
+    pattern: new RegExp(`\\$accumulator${sep3}`, "i")
   },
   // ─── Prototype pollution ─────────────────────────────────────────────────
   {
@@ -31466,8 +31558,8 @@ function readStopNodeData(xmlData, tagName, i) {
           const nextLt = xmlData.indexOf("<", i + 1);
           if (nextLt === -1 || nextLt > nextGt) {
             const exp = xmlData.substring(i + 1, nextGt);
-            const sep3 = exp.search(/\s/);
-            const name = sep3 === -1 ? exp : exp.substring(0, sep3);
+            const sep4 = exp.search(/\s/);
+            const name = sep4 === -1 ? exp : exp.substring(0, sep4);
             if (name === tagName && exp[exp.length - 1] !== "/") openTagCount++;
             i = nextGt;
           }
@@ -31858,11 +31950,11 @@ function toRepoPath(file, projectPath = "", workspacePath = "") {
   if (project === void 0) {
     return void 0;
   }
-  let relative = filePath;
-  while (relative.startsWith("./")) {
-    relative = relative.substring(2);
+  let relative2 = filePath;
+  while (relative2.startsWith("./")) {
+    relative2 = relative2.substring(2);
   }
-  return project ? `${project}/${relative}` : relative;
+  return project ? `${project}/${relative2}` : relative2;
 }
 function normalizePath(value) {
   let normalized = (value ?? "").split("\\").join("/");
@@ -32094,7 +32186,7 @@ function getShortSummary(stats) {
   return stats.tests === 0 ? summary2 : `${summary2} in ${formatDuration(stats.duration)}`;
 }
 function getLongSummary(stats, detailsUrl, commit) {
-  const sep3 = "  ";
+  const sep4 = "  ";
   const testsDigits = Math.max(...[stats.tests, stats.suites, stats.files].map((n) => formatNumber(n).length));
   const passDigits = Math.max(...[stats.passed, stats.skipped, stats.failed, stats.errors].map((n) => formatNumber(n).length));
   const tests = formatNumber(stats.tests, testsDigits, "tests ");
@@ -32103,10 +32195,10 @@ function getLongSummary(stats, detailsUrl, commit) {
   const passed = formatNumber(stats.passed, passDigits, "\u2705");
   const skipped = formatNumber(stats.skipped, passDigits, "\u{1F4A4}");
   const failed = formatNumber(stats.failed, passDigits, "\u274C");
-  const errors = stats.errors > 0 ? sep3 + formatNumber(stats.errors, 0, "\u{1F525}") : "";
-  let summary2 = `${tests}${sep3}${passed}${sep3}${formatDuration(stats.duration, "\u23F1\uFE0F")}
-${suites}${sep3}${skipped}
-${files}${sep3}${failed}${errors}
+  const errors = stats.errors > 0 ? sep4 + formatNumber(stats.errors, 0, "\u{1F525}") : "";
+  let summary2 = `${tests}${sep4}${passed}${sep4}${formatDuration(stats.duration, "\u23F1\uFE0F")}
+${suites}${sep4}${skipped}
+${files}${sep4}${failed}${errors}
 `;
   const detailsOn = [...stats.failed > 0 ? ["failures"] : [], ...stats.errors > 0 ? ["errors"] : []].join(" and ");
   if (detailsUrl && detailsOn) {
