@@ -25,6 +25,26 @@ jobs:
       pull-requests: read
     # docs-only pull requests skip validation; validate-result still reports for them
     uses: RageAgainstThePixel/workflows/.github/workflows/detect-changes.yml@main
+  unit-tests:
+    needs: changes
+    if: ${{ needs.changes.outputs.code == 'true' && github.event.pull_request.draft == false }}
+    name: unit-tests ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
   setup:
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' && github.event.pull_request.draft == false }}
@@ -158,7 +178,7 @@ jobs:
   # the one required check: passes when every job passed, or was skipped for a draft or a docs-only change
   validate-result:
     # the license job only saves sign-ins: the rows activate with the account when it fails
-    needs: [changes, setup, validate]
+    needs: [changes, unit-tests, setup, validate]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 5
